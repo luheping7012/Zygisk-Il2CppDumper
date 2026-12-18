@@ -1,27 +1,50 @@
 name: Build
 on:
   workflow_dispatch:
-      inputs:
-        package_name:
-          description: "Package name of the game:"
-          required: true
+    inputs:
+      package_name:
+        description: 'game package name'
+        required: true
+        default: 'com.example.game'
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
-    - uses: actions/setup-java@v3
-      with:
-        distribution: temurin
-        java-version: 11
-        cache: gradle
-    - run: |
-        chmod +x ./gradlew
-        sed -i 's/moduleDescription = "/moduleDescription = "(${{ github.event.inputs.package_name }}) /g' module.gradle
-        sed -i "s/com.game.packagename/${{ github.event.inputs.package_name }}/g" module/src/main/cpp/game.h
-        ./gradlew :module:assembleRelease
-    - uses: actions/upload-artifact@v3
-      with:
-        name: zygisk-il2cppdumper
-        path: out/magisk_module_release/
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Probe repo tree
+        run: |
+          pwd
+          ls -la
+          echo "--- module.gradle ---"
+          head -20 module.gradle || echo "MISSING module.gradle"
+          echo "--- game.h ---"
+          ls -l module/src/main/cpp/game.h || echo "MISSING game.h"
+          echo "--- gradlew ---"
+          ls -l gradlew || echo "MISSING gradlew"
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Patch package name
+        run: |
+          chmod +x gradlew || echo "gradlew not executable"
+          sed -i "s#com.game.packagename#${{ github.event.inputs.package_name }}#g" module/src/main/cpp/game.h
+          grep -n "${{ github.event.inputs.package_name }}" module/src/main/cpp/game.h | head -5 || echo "SED DID NOT MATCH"
+
+      - name: Build
+        run: ./gradlew :module:assembleRelease --stacktrace
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zygisk-il2cppdumper
+          path: |
+            out/magisk_module_release/
+            module/build/outputs/
+          if-no-files-found: warn
